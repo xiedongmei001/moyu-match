@@ -312,7 +312,7 @@
     text('只有 7 个空位 · 连续消除还有连击加分', 195, 572, 12, muted, 'center');
     button('打卡开消  →', 46, 622, 298, 54, start);
     text(`个人最佳  ${best}`, 195, 713, 12, muted, 'center');
-    text('今日目标：工位清空，快乐下班', 195, 746, 11, muted, 'center');
+    text('老板来了？3 秒内点「假装工作」！', 195, 746, 11, muted, 'center');
   }
 
   function tilePosition(position) {
@@ -379,7 +379,54 @@
     buttons = [];
   }
 
+  function bossAlert() {
+    modalBase('老板来了！', '快切到工资表，超时扣 5 秒');
+    circle(195, 282, 27, '#ffe1d3');
+    text('!', 195, 284, 34, warning, 'center', '700');
+    text(`${(Math.ceil(game.bossTime * 10) / 10).toFixed(1)} 秒`, 195, 410, 32, warning, 'center', '700');
+    roundRect(65, 440, 260, 7, 3, '#ffe1d3');
+    roundRect(65, 440, 260 * game.bossTime / 3, 7, 3, warning);
+    button('假装工作', 60, 472, 270, 56, () => game.pretendWork());
+  }
+
+  function payroll() {
+    buttons = [];
+    ctx.fillStyle = white;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#19664c';
+    ctx.fillRect(0, 0, W, 100);
+    text('月度工资汇总表', 22, 44, 21, white, 'left', '600');
+    text('文件     开始     插入     公式     数据     审阅', 22, 82, 13, white);
+    text('D6     |     fx     = SUM(D2:D5)', 16, 124, 14, ink);
+    const rows = [
+      ['部门', '基本工资', '绩效', '应发合计'],
+      ['产品', '8,000', '1,200', '9,200'],
+      ['设计', '8,500', '1,500', '10,000'],
+      ['研发', '9,000', '1,800', '10,800'],
+      ['运营', '7,500', '1,500', '9,000'],
+      ['合计', '33,000', '6,000', '39,000']
+    ];
+    for (let r = 0; r < 14; r++) {
+      const y = 147 + r * 39;
+      const row = r === 0 ? ['A', 'B', 'C', 'D'] : rows[r - 1];
+      for (let c = 0; c <= 4; c++) {
+        const x = c ? 30 + (c - 1) * 90 : 0;
+        const w = c ? 90 : 30;
+        const bg = !c || !r ? '#edf2f4' : r === 1 || r === 6 ? '#e0f3e9' : white;
+        roundRect(x, y, w, 39, 0, bg, '#d9e4e5');
+        text(c ? (row ? row[c - 1] : '') : r || '', x + w / 2, y + 20, 13, ink, 'center');
+      }
+    }
+    ctx.strokeStyle = '#19664c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(301, 382, 88, 37);
+    text('工资明细    /    模拟数据', 20, 732, 13, ocean);
+    text('已保存', 366, 732, 12, muted, 'right');
+  }
+
   function overlays() {
+    if (game.bossPhase === 'alert') bossAlert();
+    if (game.bossPhase === 'report') payroll();
     if (game.state === 'full') {
       modalBase('收纳槽有点满啦', '复活将图标放回原位，并增加 15 秒');
       text('每局仅一次 · 完整观看广告后生效', 195, 393, 11, muted, 'center');
@@ -523,6 +570,19 @@
     }
   }
 
+  function advance(seconds) {
+    const phase = game.bossPhase;
+    const outcome = game.tick(seconds);
+    if (phase !== game.bossPhase && game.bossPhase === 'alert') {
+      toast = '';
+      vibrate();
+    }
+    if (outcome === 'caught') notify('被老板发现了！扣除 5 秒');
+    if (outcome === 'escaped') notify('老板走了，继续摸鱼！');
+    finishRound();
+    return phase !== game.bossPhase || !!outcome;
+  }
+
   function frame() {
     const now = Date.now();
     const delta = Math.max(0, (now - lastTime) / 1000);
@@ -530,8 +590,7 @@
     const dt = Math.min(delta, 0.05);
     clock += dt;
     if (!hidden && !paused && !adBusy && screen === 'game') {
-      game.tick(delta);
-      finishRound();
+      advance(delta);
     }
     matchPulse = Math.max(0, matchPulse - dt);
     flash = Math.max(0, flash - dt * 0.65);
@@ -561,13 +620,12 @@
 
   function touch(clientX, clientY) {
     const now = Date.now();
-    if (now - lastTap < 85 || hidden) return;
+    if (hidden || (now - lastTap < 85 && !game.bossPhase)) return;
     // Account for time elapsed since the previous frame before accepting a move.
     if (screen === 'game' && !paused && !adBusy && game.state === 'playing') {
-      game.tick(Math.max(0, (now - lastTime) / 1000));
+      const changed = advance(Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
-      finishRound();
-      if (game.state !== 'playing') return;
+      if (changed || game.state !== 'playing') return;
     }
     lastTap = now;
     const x = (clientX - offsetX) / scale;

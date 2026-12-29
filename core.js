@@ -14,6 +14,7 @@
       this.lastMatchAt = -Infinity;
       this.revived = false;
       this.cleared = 0;
+      this.bossPhase = null;
     }
 
     start() {
@@ -39,10 +40,13 @@
       this.revived = false;
       this.cleared = 0;
       this.state = 'playing';
+      this.bossAt = 8 + Math.floor(this.random() * 18);
+      this.bossPhase = null;
+      this.bossTime = 0;
     }
 
     pick(id) {
-      if (this.state !== 'playing') return null;
+      if (this.state !== 'playing' || this.bossPhase) return null;
       const tile = this.board.find(item => item && item.id === id);
       if (!tile) return null;
       this.board[tile.position] = null;
@@ -69,11 +73,41 @@
       return { tile, matched: matching.length === 3, points, combo: this.combo };
     }
 
+    pretendWork() {
+      if (this.bossPhase !== 'alert') return;
+      this.bossPhase = 'report';
+      this.bossTime = 1.8;
+    }
+
     tick(seconds) {
       if (this.state !== 'playing' || !Number.isFinite(seconds) || seconds <= 0) return;
+      // Split long frames at the event boundaries so only board time counts.
+      const epsilon = 1e-9;
+      const before = this.bossAt === null ? Infinity : this.bossAt - this.elapsed;
+      if (seconds + epsilon >= before && this.remaining > before) {
+        this.remaining -= before;
+        this.elapsed = this.bossAt;
+        seconds = Math.max(0, seconds - before);
+        this.bossAt = null;
+        this.bossPhase = 'alert';
+        this.bossTime = 3;
+      }
+      let outcome;
+      if (this.bossPhase) {
+        if (seconds + epsilon < this.bossTime) {
+          this.bossTime -= seconds;
+          return;
+        }
+        seconds = Math.max(0, seconds - this.bossTime);
+        outcome = this.bossPhase === 'alert' ? 'caught' : 'escaped';
+        if (outcome === 'caught') this.remaining -= 5;
+        this.bossPhase = null;
+        this.bossTime = 0;
+      }
       this.elapsed += seconds;
       this.remaining = Math.max(0, this.remaining - seconds);
       if (this.remaining === 0) this.state = 'timeout';
+      return outcome;
     }
 
     revive() {
